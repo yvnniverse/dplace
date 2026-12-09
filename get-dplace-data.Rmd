@@ -1,16 +1,24 @@
 ---
 title: "language phylogeny"
-author: "Yun Ni Lee"
+author: "Yun Ni Lee" "Khandis Marinko"
 date: "2026-12-09"
 output: html_document
 ---
 
-```{r setup, include=FALSE}
+```{r version control, include=FALSE}
 
-library()
-
-
+# library(usethis)
+# use_git()
+# use_github()
 ```
+
+
+```{r, include = FALSE}
+library(dplyr)
+library(stringr)
+library(tidyr)
+```
+
 
 # install rcldf 
 
@@ -35,23 +43,173 @@ A key feature of CLDF is that missing data are represented structurally:
 
 ## download dplace data
 
+source: Kathryn R. Kirby, Russell D. Gray, Simon J. Greenhill, Fiona M. Jordan, Stephanie Gomes-Ng, Hans-Jörg Bibiko, Damián E. Blasi, Carlos A. Botero, Claire Bowern, Carol R. Ember, Dan Leehr, Bobbi S. Low, Joe McCarter, William Divale, and Michael C. Gavin. (2016). D-PLACE: A Global Database of Cultural, Linguistic and Environmental Diversity. PLoS ONE, 11(7): e0158391. doi:10.1371/journal.pone.0158391. 
+
 ```{r download dataset, include = FALSE}
-zip <- tempfile(fileext = ".zip")
-download.file(
-  "https://github.com/D-PLACE/dplace-cldf/archive/refs/heads/master.zip",
-  destfile = zip, mode = "wb"
-)
-unzip(zip, exdir = "dplace-cldf")
+
+# run this during initial set up 
+
+# zip <- tempfile(fileext = ".zip")
+# download.file(
+#   "https://github.com/D-PLACE/dplace-cldf/archive/refs/heads/master.zip",
+#   destfile = zip, mode = "wb"
+# )
+# unzip(zip, exdir = "dplace-cldf")
 ```
 
 ## install required packages 
 
 ```{r installl rcldf, include = FALSE}
 
-library(devtools)
-install_github("SimonGreenhill/rcldf", dependencies = TRUE)
+# library(devtools)
+# install_github("SimonGreenhill/rcldf", dependencies = TRUE)
 library(rcldf)
 
+```
 
+## create data object 
+```{r get data, include = FALSE}
+
+# Find the CLDF metadata file inside the repo
+meta <- list.files("dplace-cldf", 
+                   pattern = "metadata\\.json$", 
+                   recursive = TRUE, 
+                   full.names = TRUE)[1]
+d <- cldf(meta)
+
+# See what tables exist
+names(d$tables)
+
+```
+
+the tables are 
+- *LanguageTable*: the “societies” / ethnolinguistic groups (unit of analysis), keyed by ID
+- *ParameterTable*: the variables/parameters (what is measured), keyed by ID
+- *ValueTable*: the coded observations, keyed by (Soc_ID, Var_ID)
+- *CodeTable*: lookup tables for categorical variables, translating codes into human-readable categories.
+- *ContributionTable*: documentation of the original datasets and sources from which variables were derived.
+- *MediaTable* 
+- *TreeTable*
+
+```{r d$tables, include = FALSE}
+
+# # societies 
+# d$tables$LanguageTable
+# 
+# # parameters
+# d$tables$LanguageTable
+# 
+# # values 
+# obs <- d$tables$ValueTable
+
+```
+
+# compute missing values 
+Key idea (CLDF-specific):
+
+- In this dataset, "missing" usually means there is *no row at all* in ValueTable
+- for a given (society, variable) pair — not that Value == NA in an existing row.
+
+We will:
+  (1) pick the parameters of interest (gender-related)
+  (2) build the full set of society × parameter combinations that could exist
+  (3) mark which combinations actually appear in ValueTable
+  (4) summarise missingness per parameter
+
+
+## List main variables 
+
+*ParameterTable* holds metadata about each variable:
+
+- ID        = variable identifier (e.g., "EA078" or "B009")
+- category  = thematic grouping (we filter for categories containing "gender")
+- type      = measurement type (e.g., categorical vs continuous)
+
+```{r get variables, include = FALSE}
+
+# This creates a small “lookup table” for the variables we care about.
+
+parms_tbl <- d$tables$ParameterTable %>% 
+  
+  # we also want to include kinship (e.g., postmarital residence) here 
+  filter(str_detect(tolower(category), "gender")) %>%
+  
+  select(Var_ID = ID,Name,category,type)
+
+# Optional sanity check:
+# nrow(parms_tbl)  # how many gender-related variables did we capture?
+
+```
+
+## Tabulate society × parameter  
+
+This grid represents the "complete data matrix" we'd have if *every society*
+had *every gender variable* coded.
+
+```{r crosstab, include = FALSE}
+
+# crossing() creates every possible combination of the "variables" 
+crosstab <- tidyr::crossing(
+  
+  # LanguageTable$ID: society identifier used throughout D-PLACE.
+  Soc_ID = d$tables$LanguageTable$ID,
+  
+  # variables are those filtered in parms_tbl
+  Var_ID = parms_tbl$Var_ID
+)
+
+crosstab
+```
+
+## Identify which values are observed 
+
+- ValueTable contains the *observations*. 
+- There can be multiple rows per society-variable pair (e.g., multiple sources/years)
+- we use distinct() to reduce to: "does at least one observation exist?"
+
+```{r find missing, include = FALSE}
+observed <- d$tables$ValueTable %>%
+  filter(Var_ID %in% parms_tbl$Var_ID) %>%
+  distinct(Soc_ID, Var_ID) %>%
+  mutate(has_value = TRUE)
+
+# apparently there is no FALSE here... verify this again
+```
+
+
+## Compute missingness and join metadata 
+
+- left_join(grid, observed) keeps all possible pairs and adds has_value where present.
+- If a pair had no observation, has_value will be NA -> we convert to FALSE.
+- Then we summarise by variable:
+  -   n_societies  = total societies in the grid (same for every variable)
+  -   n_observed   = societies that have at least one observation for that variable
+  -   n_missing    = societies without any observation row for that variable
+  -   pct_missing  = missing fraction
+
+```{r}
+gender_missing <- crosstab %>%
+  left_join(observed, 
+            by = c("Soc_ID", "Var_ID")) %>%
+  mutate(has_value = if_else(is.na(has_value), 
+                             FALSE, TRUE)) %>%
+  group_by(Var_ID) %>%
+  summarise(
+    n_societies = n(),
+    n_observed  = sum(has_value),
+    n_missing   = n_societies - n_observed,
+    pct_missing = n_missing / n_societies) %>%
+  ungroup() %>% 
+  left_join(parms_tbl, by = "Var_ID") %>%
+  arrange(desc(pct_missing))
+```
+
+
+## Save / inspect results 
+```{r}
+write.csv(gender_missing, "dplace_gender_variables_missing_values.csv")
+
+# Optional: view the top few most-missing gender variables
+# head(gender_missing, 20)
 ```
 
