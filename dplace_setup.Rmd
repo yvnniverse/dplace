@@ -115,14 +115,14 @@ We will:
   (2) build the full set of society × parameter combinations that could exist
   (3) mark which combinations actually appear in ValueTable
   (4) summarise missingness per parameter
-
+  
 
 ## List main variables 
 
 *ParameterTable* holds metadata about each variable:
 
 - ID        = variable identifier (e.g., "EA078" or "B009")
-- category  = thematic grouping (we filter for categories containing "gender")
+- category  = thematic grouping (e.g., gender, household, kinship)
 - type      = measurement type (e.g., categorical vs continuous)
 
 ```{r get variables, include = FALSE}
@@ -131,9 +131,15 @@ We will:
 
 parms_tbl <- d$tables$ParameterTable %>% 
   
-  # we also want to include kinship (e.g., postmarital residence) here 
-  filter(str_detect(tolower(category), "gender")) %>%
+  # filter by category labels 
+  # filter(str_detect(tolower(category), "varname")) %>%
   
+  filter(str_detect(tolower(category), "gender") | 
+         str_detect(tolower(category), "kinship") | 
+         str_detect(tolower(category), "household")) %>%
+  
+  # select relevant columns to keep 
+  # check if you want to include additional metadata
   select(Var_ID = ID,Name,category,type)
 
 # Optional sanity check:
@@ -167,49 +173,65 @@ crosstab
 - There can be multiple rows per society-variable pair (e.g., multiple sources/years)
 - we use distinct() to reduce to: "does at least one observation exist?"
 
-```{r find missing, include = FALSE}
+```{r data present, include = FALSE}
 observed <- d$tables$ValueTable %>%
   filter(Var_ID %in% parms_tbl$Var_ID) %>%
   distinct(Soc_ID, Var_ID) %>%
   mutate(has_value = TRUE)
 
-# apparently there is no FALSE here... verify this again
 ```
 
 
 ## Compute missingness and join metadata 
 
-- left_join(grid, observed) keeps all possible pairs and adds has_value where present.
-- If a pair had no observation, has_value will be NA -> we convert to FALSE.
-- Then we summarise by variable:
-  -   n_societies  = total societies in the grid (same for every variable)
-  -   n_observed   = societies that have at least one observation for that variable
-  -   n_missing    = societies without any observation row for that variable
-  -   pct_missing  = missing fraction
-
-```{r}
-gender_missing <- crosstab %>%
+```{r find missing data, include = FALSE}
+missing <- crosstab %>%
+  
+  # merge observe values to crosstab 
   left_join(observed, 
             by = c("Soc_ID", "Var_ID")) %>%
+  
+  # for a combination with no observation, has_value = FALSE
   mutate(has_value = if_else(is.na(has_value), 
                              FALSE, TRUE)) %>%
+  
+  # summarise the percentage of missing obs per variable 
   group_by(Var_ID) %>%
+  
   summarise(
+    
+    # total societies in the grid (same for each var)
     n_societies = n(),
+ 
+    # societies with at least 1 observation for that variable
     n_observed  = sum(has_value),
+    
+    # societies without any observation for that variable 
     n_missing   = n_societies - n_observed,
+    
+    # portion of missing data 
     pct_missing = n_missing / n_societies) %>%
+  
   ungroup() %>% 
+  
+  # include metadata for each variable 
   left_join(parms_tbl, by = "Var_ID") %>%
+  
+  # sort in descending order of missing data
   arrange(desc(pct_missing))
 ```
 
 
 ## Save / inspect results 
-```{r}
-write.csv(gender_missing, "dplace_gender_variables_missing_values.csv")
+```{r export csv, include = FALSE}
+write.csv(missing, "dplace_missing_values.csv")
 
 # Optional: view the top few most-missing gender variables
 # head(gender_missing, 20)
+```
+
+# save workspace data 
+```{r, include = FALSE}
+save.image(file = "setup.RData")
 ```
 
