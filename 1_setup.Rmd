@@ -157,10 +157,11 @@ had *every gender variable* coded.
 # crossing() creates every possible combination of the "variables" 
 crosstab <- tidyr::crossing(
   
+  # get all societies from Language Table
   # LanguageTable$ID: society identifier used throughout D-PLACE.
   Soc_ID = d$tables$LanguageTable$ID,
   
-  # variables are those filtered in parms_tbl
+  # variables are those filtered in parms_tbl (sourced from VarTable)
   Var_ID = parms_tbl$Var_ID
 )
 

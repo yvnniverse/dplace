@@ -5,11 +5,80 @@ date: "2026-12-10"
 output: word_document
 ---
 
-# Note: 
+# Note 
 1. on your first set up, run "1_setup.Rmd" before this file. 
 2. you will now have a Rdata saved and can be loaded for future work. 
 
 ```{r setup, include=FALSE}
 load("setup.Rdata")
+
+library(readr)
+```
+
+# Objectives 
+
+For this analysis, we want to get the societies for each post-marital residence pattern
+
+# Preparation 
+
+We are mainly interested in EA012 (marital residence with kin: prevailing pattern)
+
+```{r get variables, include = FALSE}
+
+# get all kinship variables 
+# kinship_parms <- parms_tbl%>% 
+#   filter(str_detect(tolower(category), "kinship")) 
+
+# pmr = post marital residence 
+pmr <- d$tables$ValueTable %>%
+  filter(Var_ID == "EA012") %>%
+  
+  # get data about the societies 
+  left_join(d$tables$LanguageTable, 
+            join_by(Soc_ID == ID)) %>% 
+
+  # keep only relevant columns 
+  select(Soc_ID, 
+         Soc_Name = Name, 
+         
+         # type of entities include languoid and society
+         Entity = type, 
+         region, 
+         Glottocode, 
+         Language_Level_Glottocodes,
+         PMR = Value, 
+         # good to know
+         year, Comment,sub_case)
+
+write_csv(pmr, "dplace-pmr.csv")
+```
+
+*note* : glottocode or lang_lvl_glottocode?
+
+```{r}
+
+# tibble for societies where Glotto != LLGlotto
+pmr_g <- pmr %>% 
+  mutate(match_g = case_when(
+    Glottocode == Language_Level_Glottocodes ~ TRUE,
+    .default = FALSE
+  ))%>%
+  filter(match_g == FALSE)
+
+```
+
+
+# Analysis 
+```{r}
+
+# count freq of each pmr type
+pmr_sum <- pmr %>%
+  group_by(Type, region)%>%
+  summarise(
+    n = n()
+  )%>%
+  ungroup()%>%
+  arrange(desc(n))
+
 ```
 
