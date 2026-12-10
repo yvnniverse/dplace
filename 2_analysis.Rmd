@@ -12,6 +12,9 @@ output: word_document
 ```{r setup, include=FALSE}
 load("setup.Rdata")
 
+library(dplyr)
+library(stringr)
+library(tidyr)
 library(readr)
 ```
 
@@ -21,7 +24,9 @@ For this analysis, we want to get the societies for each post-marital residence 
 
 # Preparation 
 
-We are mainly interested in EA012 (marital residence with kin: prevailing pattern)
+We are mainly interested in 
+- EA012 marital residence with kin: prevailing pattern
+- EA043 major mode of descent
 
 ```{r get variables, include = FALSE}
 
@@ -30,8 +35,12 @@ We are mainly interested in EA012 (marital residence with kin: prevailing patter
 #   filter(str_detect(tolower(category), "kinship")) 
 
 # pmr = post marital residence 
-pmr <- d$tables$ValueTable %>%
-  filter(Var_ID == "EA012") %>%
+kinship <- d$tables$ValueTable %>%
+  filter(Var_ID == "EA012" | Var_ID == "EA043") %>%
+  
+  # # pivot wider 
+  # pivot_wider(names_from = Var_ID,
+  #             values_from = Value) %>%
   
   # get data about the societies 
   left_join(d$tables$LanguageTable, 
@@ -46,24 +55,25 @@ pmr <- d$tables$ValueTable %>%
          region, 
          Glottocode, 
          Language_Level_Glottocodes,
-         PMR = Value, 
+         Var_ID,
+         Value, 
          # good to know
          year, Comment,sub_case)
 
-write_csv(pmr, "dplace-pmr.csv")
+write_csv(kinship, "dplace-pmr.csv")
 ```
 
 *note* : glottocode or lang_lvl_glottocode?
 
 ```{r}
-
 # tibble for societies where Glotto != LLGlotto
-pmr_g <- pmr %>% 
+kinship_g <- kinship %>% 
   mutate(match_g = case_when(
     Glottocode == Language_Level_Glottocodes ~ TRUE,
     .default = FALSE
   ))%>%
-  filter(match_g == FALSE)
+  filter(match_g == FALSE)%>% 
+  distinct(Soc_ID, .keep_all = TRUE)
 
 ```
 
@@ -71,9 +81,28 @@ pmr_g <- pmr %>%
 # Analysis 
 ```{r}
 
+# pivot wider 
+kinship_wide <- kinship %>%
+  select(!c(Comment, sub_case)) %>%
+  pivot_wider(names_from = Var_ID,
+              values_from = Value) %>%
+  
+  # the kinship columns will appear at the end 
+  rename(PMR = EA012,
+         lineage = EA043)
+
+# # check if there are duplicate rows for the same Soc_ID
+# kinship_dup <- kinship_wide %>%
+#   group_by_all() %>%
+#   filter(n()>1)%>%
+#   ungroup()
+# kinship_dup  
+
+# reclassify the kinship types 
+
 # count freq of each pmr type
-pmr_freq <- pmr %>%
-  group_by(PMR)%>%
+kinship_freq <- kinship_wide %>%
+  group_by(PMR, lineage)%>%
   summarise(
     n = n()
   )%>%
