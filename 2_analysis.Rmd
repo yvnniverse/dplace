@@ -72,8 +72,8 @@ pmr_g <- pmr %>%
 ```{r}
 
 # count freq of each pmr type
-pmr_sum <- pmr %>%
-  group_by(Type, region)%>%
+pmr_freq <- pmr %>%
+  group_by(PMR)%>%
   summarise(
     n = n()
   )%>%
