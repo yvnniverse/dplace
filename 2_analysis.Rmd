@@ -1,0 +1,15 @@
+---
+title: "language phylogeny 2"
+author: "Yun Ni Lee"
+date: "2026-12-10"
+output: word_document
+---
+
+# Note: 
+1. on your first set up, run "1_setup.Rmd" before this file. 
+2. you will now have a Rdata saved and can be loaded for future work. 
+
+```{r setup, include=FALSE}
+load("setup.Rdata")
+```
+
